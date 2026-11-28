@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Eventos · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura seccion">
+  <div class="seccion__encabezado">
+    <div>
+      <span class="eyebrow">Encuentra tu plan</span>
+      <h1 class="seccion__titulo">Eventos</h1>
+    </div>
+    <div class="campo" style="margin:0;min-width:260px">
+      <input id="buscador" type="search" placeholder="¿Qué evento estás buscando?" />
+    </div>
+  </div>
+
+  <div class="flex gap-s mt-0" id="filtros-estado" style="margin-bottom:1.4rem">
+    <button class="boton boton-secundario boton-chico activo" data-filtro="todos">Todos</button>
+    <button class="boton boton-fantasma boton-chico" data-filtro="disponibles">Disponibles</button>
+    <button class="boton boton-fantasma boton-chico" data-filtro="agotados">Agotados</button>
+  </div>
+
+  <div id="rejilla-eventos" class="rejilla-eventos"></div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces">
+      <a href="/">Inicio</a>
+      <a href="/nuevo-evento">Añadir evento</a>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+  let TODOS_LOS_EVENTOS = [];
+  let FILTRO_ACTUAL = "todos";
+
+  function aplicarFiltros() {
+    const texto = document.getElementById("buscador").value.trim().toLowerCase();
+    let lista = TODOS_LOS_EVENTOS.filter((e) =>
+      `${e.nombre} ${e.lugar}`.toLowerCase().includes(texto)
+    );
+    if (FILTRO_ACTUAL === "disponibles") {
+      lista = lista.filter((e) => e.cupo_restante === null || e.cupo_restante > 0);
+    } else if (FILTRO_ACTUAL === "agotados") {
+      lista = lista.filter((e) => e.cupo_restante !== null && e.cupo_restante <= 0);
+    }
+    const contenedor = document.getElementById("rejilla-eventos");
+    if (!lista.length) {
+      contenedor.innerHTML = `
+        <div class="estado-vacio" style="grid-column:1/-1">
+          <div class="estado-vacio__icono">🔍</div>
+          <p class="mt-0">No hay eventos que coincidan con tu búsqueda.</p>
+        </div>`;
+      return;
+    }
+    contenedor.innerHTML = lista.map(tarjetaEventoHTML).join("");
+  }
+
+  document.getElementById("buscador").addEventListener("input", aplicarFiltros);
+  document.querySelectorAll("#filtros-estado button").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#filtros-estado button").forEach((b) => {
+        b.classList.remove("boton-secundario");
+        b.classList.add("boton-fantasma");
+      });
+      btn.classList.remove("boton-fantasma");
+      btn.classList.add("boton-secundario");
+      FILTRO_ACTUAL = btn.dataset.filtro;
+      aplicarFiltros();
+    });
+  });
+
+  async function actualizarEventos() {
+    try {
+      TODOS_LOS_EVENTOS = await api.listarEventos();
+      aplicarFiltros();
+    } catch (err) {
+      if (!TODOS_LOS_EVENTOS.length) {
+        document.getElementById("rejilla-eventos").innerHTML =
+          `<div class="alerta-inline peligro">No pudimos mostrar los eventos. Inténtalo de nuevo en un momento.</div>`;
+      }
+    }
+  }
+
+  document.getElementById("rejilla-eventos").innerHTML = esqueletoTarjetas(6);
+  actualizarEventos();
+  setInterval(actualizarEventos, 5000);
+</script>
+</body>
+</html>
