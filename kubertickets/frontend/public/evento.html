@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Evento · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+<style>
+  .banner-evento {
+    height: 240px;
+    border-radius: var(--radio-l);
+    display: flex;
+    align-items: flex-end;
+    padding: 1.8rem;
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 1.8rem;
+  }
+  .banner-evento::after { content:""; position:absolute; inset:0; background:linear-gradient(0deg,#00000077,transparent 55%); }
+  .banner-evento h1 { position:relative; z-index:1; color:#fff; margin:0; font-size:clamp(1.6rem,4vw,2.4rem); }
+  .ficha-info { display:grid; grid-template-columns: 2fr 1fr; gap: 1.8rem; align-items:flex-start; }
+  .lista-datos { display:flex; flex-direction:column; gap:0.9rem; }
+  .lista-datos__fila { display:flex; align-items:center; gap:0.7rem; }
+  .lista-datos__icono { width:36px;height:36px;border-radius:10px;background:var(--superficie-2);display:grid;place-items:center; flex-shrink:0; }
+  @media (max-width: 860px) { .ficha-info { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura seccion">
+  <a href="/eventos" class="texto-chico texto-tenue">← Volver al catálogo</a>
+
+  <div id="contenido" class="mt-m">
+    <div class="cargando"><span class="espinner"></span> Cargando evento…</div>
+  </div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a><a href="/cuenta">Mi cuenta</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+const EVENTO_ID = parametroURL("id");
+const contenido = document.getElementById("contenido");
+let cronometro = null;
+
+function claveReservaLocal(eventoId) {
+  const usuario = Sesion.obtener();
+  return `kt_reserva_evento_${eventoId}_${usuario?.id || "sin-sesion"}`;
+}
+
+async function cargar() {
+  if (!EVENTO_ID) {
+    contenido.innerHTML = `<div class="alerta-inline peligro">No encontramos el evento que buscas.</div>`;
+    return;
+  }
+  try {
+    const evento = await api.obtenerEvento(EVENTO_ID);
+    pintarEvento(evento);
+  } catch (err) {
+    contenido.innerHTML = `
+      <div class="estado-vacio">
+        <div class="estado-vacio__icono">😕</div>
+        <p class="mt-0">No pudimos mostrar este evento. Inténtalo de nuevo en un momento.</p>
+        <a class="boton boton-secundario" href="/eventos">Volver al catálogo</a>
+      </div>`;
+  }
+}
+
+function pintarEvento(evento) {
+  const reservaGuardadaId = localStorage.getItem(claveReservaLocal(evento.id));
+
+  contenido.innerHTML = `
+    <div class="banner-evento" style="background:${portadaPara(evento.id)}">
+      <h1>${escaparHTML(evento.nombre)}</h1>
+    </div>
+    <div class="ficha-info">
+      <div class="tarjeta tarjeta-pad">
+        <div class="flex-entre mt-0" style="margin-bottom:1rem">
+          <h2 class="mt-0" style="margin-bottom:0">Detalles del evento</h2>
+          ${insigniaDeCupo(evento.cupo_restante, evento.capacidad)}
+        </div>
+        <div class="lista-datos">
+          <div class="lista-datos__fila"><span class="lista-datos__icono">🗓️</span><div><strong>${formatoFecha(evento.fecha)}</strong></div></div>
+          <div class="lista-datos__fila"><span class="lista-datos__icono">📍</span><div>${escaparHTML(evento.lugar)}</div></div>
+          <div class="lista-datos__fila"><span class="lista-datos__icono">👥</span><div>${evento.capacidad} lugares en total</div></div>
+        </div>
+      </div>
+
+      <div class="tarjeta tarjeta-pad" id="panel-accion">
+        <div class="texto-chico texto-tenue">Precio por lugar</div>
+        <div class="precio" style="font-size:1.8rem;margin-bottom:1.2rem">${formatoMoneda(evento.precio)}</div>
+        <div id="zona-reserva"></div>
+      </div>
+    </div>
+  `;
+
+  if (reservaGuardadaId) {
+    reanudarReserva(evento, reservaGuardadaId);
+  } else {
+    const usuario = Sesion.obtener();
+    if (usuario) {
+      api.listarReservasDe(usuario.id).then((reservas) => {
+        const pendiente = reservas.find((r) => r.evento_id === evento.id &&
+          (r.estado === "PENDIENTE" || r.estado === "PAGO_EN_PROCESO"));
+        if (pendiente) {
+          localStorage.setItem(claveReservaLocal(evento.id), pendiente.id);
+          reanudarReserva(evento, pendiente.id, pendiente);
+        } else {
+          pintarBotonReservar(evento);
+        }
+      }).catch(() => pintarBotonReservar(evento));
+    } else {
+      pintarBotonReservar(evento);
+    }
+  }
+}
+
+function pintarBotonReservar(evento) {
+  const zona = document.getElementById("zona-reserva");
+  const agotado = evento.cupo_restante !== null && evento.cupo_restante <= 0;
+  const usuario = Sesion.obtener();
+  if (evento.cupo_restante === null || evento.cupo_restante === undefined) {
+    zona.innerHTML = `<div class="alerta-inline alerta">No podemos consultar los lugares disponibles en este momento. Inténtalo nuevamente.</div>`;
+    return;
+  }
+
+  if (agotado) {
+    zona.innerHTML = `<div class="alerta-inline alerta">Por ahora todos los lugares están apartados o vendidos. Vuelve a consultar más tarde.</div>
+      <button class="boton boton-secundario boton-ancho mt-s" id="btn-actualizar-cupo">Volver a consultar</button>`;
+    document.getElementById("btn-actualizar-cupo").addEventListener("click", cargar);
+    return;
+  }
+
+  if (!usuario) {
+    zona.innerHTML = `
+      <p class="texto-chico">Inicia sesión para reservar tu lugar.</p>
+      <a class="boton boton-primario boton-ancho" href="/cuenta?volver=${encodeURIComponent('/evento?id=' + evento.id)}">Entrar con mi correo</a>`;
+    return;
+  }
+
+  zona.innerHTML = `<button class="boton boton-primario boton-ancho" id="btn-reservar">Reservar mi lugar</button>
+    <p class="campo-ayuda mt-s">Tu lugar quedará apartado mientras completas la compra.</p>`;
+
+  document.getElementById("btn-reservar").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    ev.target.textContent = "Reservando…";
+    try {
+      const reserva = await api.crearReserva(evento.id, usuario.id);
+      localStorage.setItem(claveReservaLocal(evento.id), reserva.id);
+      mostrarToast("¡Lugar apartado! Puedes continuar con el pago.", "exito");
+      reanudarReserva(evento, reserva.id, reserva);
+    } catch (err) {
+      mostrarToast(err.message, "peligro");
+      ev.target.disabled = false;
+      ev.target.textContent = "Reservar mi lugar";
+      if (err.status === 409) cargar(); // refresca el cupo mostrado
+    }
+  });
+}
+
+async function reanudarReserva(evento, reservaId, reservaYaConocida) {
+  const zona = document.getElementById("zona-reserva");
+  zona.innerHTML = `<div class="cargando"><span class="espinner"></span> Consultando tu reservación…</div>`;
+  let reserva;
+  try {
+    reserva = reservaYaConocida || (await api.obtenerReserva(reservaId));
+  } catch {
+    localStorage.removeItem(claveReservaLocal(evento.id));
+    pintarBotonReservar(evento);
+    return;
+  }
+
+  if (reserva.estado === "PENDIENTE") {
+    pintarPendientePago(evento, reserva);
+  } else if (reserva.estado === "CONFIRMADA") {
+    localStorage.removeItem(claveReservaLocal(evento.id));
+    pintarConfirmada(reserva);
+  } else if (reserva.estado === "PAGO_EN_PROCESO") {
+    pintarPagoEnProceso(evento, reserva);
+  } else {
+    localStorage.removeItem(claveReservaLocal(evento.id));
+    const razones = {
+      EXPIRADA: "Tu reserva expiró y el lugar se liberó.",
+      CANCELADA: "Cancelaste tu reserva. El lugar volvió a estar disponible.",
+      FALLIDA: reserva.pago_estado === "ANULADO"
+        ? "No se completó la compra y tu lugar volvió a estar disponible."
+        : "El pago fue rechazado. Tu lugar volvió a estar disponible.",
+    };
+    const razon = razones[reserva.estado] || "La reserva terminó.";
+    zona.innerHTML = `<div class="alerta-inline alerta">${razon}</div>`;
+    setTimeout(() => { cargar(); }, 1500);
+  }
+}
+
+function pintarPendientePago(evento, reserva) {
+  const zona = document.getElementById("zona-reserva");
+  zona.innerHTML = `
+    <div class="insignia insignia-alerta mt-0" style="margin-bottom:0.8rem">Lugar apartado</div>
+    <div class="cuenta-regresiva" id="cuenta-regresiva">--:--</div>
+    <div class="barra-progreso mt-s" style="margin-bottom:1.2rem">
+      <div class="barra-progreso__relleno" id="barra-tiempo" style="width:100%"></div>
+    </div>
+    <div class="campo mt-s">
+      <label for="resultado-pago">Estado del pago</label>
+      <select id="resultado-pago">
+        <option value="aprobado">Pago aprobado</option>
+        <option value="rechazado">Pago rechazado</option>
+      </select>
+    </div>
+    <button class="boton boton-primario boton-ancho" id="btn-pagar">Pagar ${formatoMoneda(evento.precio)}</button>
+    <button class="boton boton-fantasma boton-ancho mt-s" id="btn-cancelar-reserva">Cancelar reserva</button>
+    <p class="campo-ayuda mt-s">Si no completas la compra a tiempo, el lugar volverá a estar disponible.</p>
+  `;
+
+  const expiraEn = new Date(reserva.expira_en).getTime();
+  const creadaEn = reserva.creada_en ? new Date(reserva.creada_en).getTime() : Date.now();
+  const duracionTotal = Math.max(expiraEn - creadaEn, 1);
+
+  clearInterval(cronometro);
+  cronometro = setInterval(() => {
+    const restanteMs = expiraEn - Date.now();
+    const elRelleno = document.getElementById("barra-tiempo");
+    const elReloj = document.getElementById("cuenta-regresiva");
+    if (!elReloj) { clearInterval(cronometro); return; }
+    if (restanteMs <= 0) {
+      clearInterval(cronometro);
+      elReloj.textContent = "00:00";
+      mostrarToast("Tu tiempo para pagar se agotó.", "alerta");
+      localStorage.removeItem(claveReservaLocal(evento.id));
+      setTimeout(cargar, 1200);
+      return;
+    }
+    const totalSeg = Math.floor(restanteMs / 1000);
+    const min = String(Math.floor(totalSeg / 60)).padStart(2, "0");
+    const seg = String(totalSeg % 60).padStart(2, "0");
+    elReloj.textContent = `${min}:${seg}`;
+    if (elRelleno) elRelleno.style.width = `${Math.max((restanteMs / duracionTotal) * 100, 0)}%`;
+  }, 250);
+
+  document.getElementById("btn-pagar").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    ev.target.textContent = "Procesando pago…";
+    clearInterval(cronometro);
+    try {
+      const resultado = document.getElementById("resultado-pago").value;
+      const actualizada = await api.pagarReserva(reserva.id, resultado);
+      if (actualizada.estado === "CONFIRMADA") {
+        localStorage.removeItem(claveReservaLocal(evento.id));
+        mostrarToast("¡Pago aprobado! Generando tu boleto…", "exito");
+        pintarConfirmada(actualizada);
+      } else if (actualizada.estado === "PAGO_EN_PROCESO") {
+        mostrarToast("Estamos comprobando tu pago…", "info");
+        pintarPagoEnProceso(evento, actualizada);
+      } else {
+        localStorage.removeItem(claveReservaLocal(evento.id));
+        mostrarToast("No se completó el pago.", "peligro");
+        pintarRechazada(evento, actualizada);
+      }
+    } catch (err) {
+      mostrarToast("No recibimos la confirmación del pago. Estamos revisando tu compra.", "alerta");
+      reanudarReserva(evento, reserva.id);
+    }
+  });
+
+  document.getElementById("btn-cancelar-reserva").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    try {
+      await api.cancelarReserva(reserva.id, Sesion.obtener().id);
+      clearInterval(cronometro);
+      localStorage.removeItem(claveReservaLocal(evento.id));
+      mostrarToast("Reserva cancelada. El lugar volvió a estar disponible.", "exito");
+      await cargar();
+    } catch (err) {
+      mostrarToast(err.message, "peligro");
+      ev.target.disabled = false;
+    }
+  });
+}
+
+function pintarPagoEnProceso(evento, reserva) {
+  clearInterval(cronometro);
+  const zona = document.getElementById("zona-reserva");
+  zona.innerHTML = `<div class="alerta-inline alerta">Estamos verificando el pago. Tu lugar sigue reservado y no necesitas pagar otra vez.</div>
+    <button class="boton boton-secundario boton-ancho mt-s" id="btn-revisar-pago">Revisar estado</button>`;
+  let activo = true;
+  async function revisar() {
+    if (!document.getElementById("btn-revisar-pago")) return;
+    try {
+      const actual = await api.obtenerReserva(reserva.id);
+      if (actual.estado !== "PAGO_EN_PROCESO") {
+        activo = false;
+        reanudarReserva(evento, reserva.id, actual);
+        return;
+      }
+    } catch {}
+    if (activo) setTimeout(revisar, 3500);
+  }
+  document.getElementById("btn-revisar-pago").addEventListener("click", revisar);
+  setTimeout(revisar, 3500);
+}
+
+function pintarConfirmada(reserva) {
+  const zona = document.getElementById("zona-reserva");
+  const mensajeBoleto = reserva.boleto_estado === "GENERADO"
+    ? "Tu boleto ya está listo."
+    : "¡Compra confirmada! Estamos preparando tu boleto.";
+  zona.innerHTML = `
+    <div class="alerta-inline exito">✅ ${mensajeBoleto}</div>
+    <a class="boton boton-primario boton-ancho mt-s" href="/boleto?reserva=${reserva.id}">Ver mi boleto</a>
+    <a class="boton boton-fantasma boton-ancho mt-s" href="/mis-reservas">Ir a mis reservas</a>
+  `;
+}
+
+function pintarRechazada(evento, reserva) {
+  const zona = document.getElementById("zona-reserva");
+  const mensaje = reserva?.pago_estado === "ANULADO"
+    ? "No se completó la compra y tu lugar volvió a estar disponible."
+    : "El pago fue rechazado. Tu lugar volvió a estar disponible.";
+  zona.innerHTML = `
+    <div class="alerta-inline peligro">❌ ${mensaje}</div>
+    <button class="boton boton-primario boton-ancho mt-s" id="btn-reintentar">Intentar de nuevo</button>
+  `;
+  document.getElementById("btn-reintentar").addEventListener("click", cargar);
+}
+
+cargar();
+</script>
+</body>
+</html>

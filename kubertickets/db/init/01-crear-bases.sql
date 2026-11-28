@@ -1,0 +1,6 @@
+
+CREATE DATABASE usuarios;
+CREATE DATABASE eventos;
+CREATE DATABASE reservas;
+CREATE DATABASE pagos;
+CREATE DATABASE boletos;

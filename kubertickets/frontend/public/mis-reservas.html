@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mis reservas · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+<style>
+  .fila-reserva {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    gap: 1.2rem;
+    align-items: center;
+    padding: 1.1rem 1.3rem;
+  }
+  .fila-reserva + .fila-reserva { border-top: 1px solid var(--borde); }
+  .fila-reserva__portada { width: 52px; height: 52px; border-radius: 12px; flex-shrink: 0; }
+  .fila-reserva__titulo { font-weight: 700; margin-bottom: 0.2rem; }
+  @media (max-width: 700px) {
+    .fila-reserva { grid-template-columns: auto 1fr; row-gap: 0.6rem; }
+    .fila-reserva__acciones { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura seccion">
+  <div class="seccion__encabezado">
+    <div>
+      <span class="eyebrow">Tus compras y apartados</span>
+      <h1 class="seccion__titulo">Mis reservas</h1>
+    </div>
+  </div>
+  <div id="contenido"></div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a><a href="/cuenta">Mi cuenta</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+const contenido = document.getElementById("contenido");
+
+function accionesPara(reserva) {
+  if (reserva.estado === "PENDIENTE") {
+    return `<a class="boton boton-primario boton-chico" href="/evento?id=${reserva.evento_id}">Continuar pago</a>
+      <button class="boton boton-fantasma boton-chico btn-cancelar" data-id="${reserva.id}">Cancelar</button>`;
+  }
+  if (reserva.estado === "PAGO_EN_PROCESO") {
+    return `<a class="boton boton-secundario boton-chico" href="/evento?id=${reserva.evento_id}">Revisar pago</a>`;
+  }
+  if (reserva.estado === "CONFIRMADA") {
+    return `<a class="boton boton-secundario boton-chico" href="/boleto?reserva=${reserva.id}">Ver boleto</a>`;
+  }
+  return `<a class="boton boton-fantasma boton-chico" href="/evento?id=${reserva.evento_id}">Ver evento</a>`;
+}
+
+async function cargar() {
+  const usuario = Sesion.obtener();
+  if (!usuario) {
+    contenido.innerHTML = `
+      <div class="estado-vacio">
+        <div class="estado-vacio__icono">🔐</div>
+        <p class="mt-0">Inicia sesión para ver tus reservas.</p>
+        <a class="boton boton-primario" href="/cuenta?volver=${encodeURIComponent('/mis-reservas')}">Entrar con mi correo</a>
+      </div>`;
+    return;
+  }
+
+  contenido.innerHTML = `<div class="cargando"><span class="espinner"></span> Cargando tus reservas…</div>`;
+
+  try {
+    const reservas = await api.listarReservasDe(usuario.id);
+    if (!reservas.length) {
+      contenido.innerHTML = `
+        <div class="estado-vacio">
+          <div class="estado-vacio__icono">🎟️</div>
+          <p class="mt-0">Todavía no tienes reservas. Encuentra un evento y aparta tu lugar.</p>
+          <a class="boton boton-primario" href="/eventos">Explorar eventos</a>
+        </div>`;
+      return;
+    }
+
+    const eventosPorId = {};
+    await Promise.all(
+      [...new Set(reservas.map((r) => r.evento_id))].map(async (id) => {
+        try { eventosPorId[id] = await api.obtenerEvento(id); } catch { eventosPorId[id] = null; }
+      })
+    );
+
+    contenido.innerHTML = `<div class="tarjeta">` + reservas.map((reserva) => {
+      const evento = eventosPorId[reserva.evento_id];
+      return `
+        <div class="fila-reserva">
+          <div class="fila-reserva__portada" style="background:${portadaPara(reserva.evento_id)}"></div>
+          <div>
+            <div class="fila-reserva__titulo">${evento ? escaparHTML(evento.nombre) : "Evento no disponible"}</div>
+            <div class="texto-chico texto-tenue">${evento ? formatoFecha(evento.fecha) : ""} · Reservada ${reserva.creada_en ? formatoFecha(reserva.creada_en) : ""}</div>
+          </div>
+          <div>${insigniaDeEstadoReserva(reserva.estado)}</div>
+          <div class="fila-reserva__acciones">${accionesPara(reserva)}</div>
+        </div>`;
+    }).join("") + `</div>`;
+  } catch (err) {
+    contenido.innerHTML = `<div class="alerta-inline peligro">No pudimos mostrar tus reservas. Inténtalo de nuevo en un momento.</div>`;
+  }
+}
+
+contenido.addEventListener("click", async (ev) => {
+  const boton = ev.target.closest(".btn-cancelar");
+  if (!boton) return;
+  const usuario = Sesion.obtener();
+  if (!usuario) return;
+  boton.disabled = true;
+  try {
+    await api.cancelarReserva(boton.dataset.id, usuario.id);
+    mostrarToast("Reserva cancelada.", "exito");
+    await cargar();
+  } catch (err) {
+    mostrarToast(err.message, "peligro");
+    boton.disabled = false;
+  }
+});
+
+cargar();
+</script>
+</body>
+</html>

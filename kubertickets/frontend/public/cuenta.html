@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mi cuenta · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura-angosta seccion">
+  <div id="zona-sesion-activa" style="display:none" class="tarjeta tarjeta-pad texto-centro">
+    <div class="chip-usuario" style="margin:0 auto 1rem;width:fit-content">
+      <span class="chip-usuario__avatar" id="avatar-activo"></span>
+      <span id="nombre-activo"></span>
+    </div>
+    <p id="correo-activo" class="texto-chico texto-tenue"></p>
+    <div class="flex-centro gap-s mt-m">
+      <a class="boton boton-secundario" href="/mis-reservas">Mis reservas</a>
+      <button class="boton boton-peligro" id="btn-cerrar-sesion">Cerrar sesión</button>
+    </div>
+  </div>
+
+  <div id="zona-formulario">
+    <div class="tarjeta tarjeta-pad">
+      <h1 class="mt-0">Mi cuenta</h1>
+      <p>Ingresa con tu correo para consultar tus reservas y boletos.</p>
+
+      <form id="form-cuenta">
+        <div class="campo">
+          <label for="correo">Correo</label>
+          <input type="email" id="correo" required placeholder="tu@correo.com" />
+        </div>
+        <div class="campo" id="campo-nombre" style="display:none">
+          <label for="nombre">¿Cómo te llamas?</label>
+          <input type="text" id="nombre" placeholder="Nombre y apellido" />
+          <span class="campo-ayuda">¡Bienvenido! Escribe tu nombre para crear la cuenta.</span>
+        </div>
+        <button class="boton boton-primario boton-ancho" type="submit" id="btn-continuar">Continuar</button>
+      </form>
+      <div id="mensaje-cuenta" class="mt-s"></div>
+    </div>
+  </div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+const volver = parametroURL("volver");
+
+function irAVolver() {
+  window.location.href = volver || "/mis-reservas";
+}
+
+function pintarSegunSesion() {
+  const usuario = Sesion.obtener();
+  const zonaActiva = document.getElementById("zona-sesion-activa");
+  const zonaForm = document.getElementById("zona-formulario");
+  if (usuario) {
+    zonaActiva.style.display = "block";
+    zonaForm.style.display = "none";
+    document.getElementById("avatar-activo").textContent = inicialesDe(usuario.nombre) || "?";
+    document.getElementById("nombre-activo").textContent = usuario.nombre;
+    document.getElementById("correo-activo").textContent = usuario.correo;
+  } else {
+    zonaActiva.style.display = "none";
+    zonaForm.style.display = "block";
+  }
+}
+
+document.getElementById("btn-cerrar-sesion")?.addEventListener("click", () => {
+  Sesion.cerrar();
+  pintarChipCuenta();
+  pintarSegunSesion();
+  mostrarToast("Sesión cerrada.", "info");
+});
+
+let correoYaBuscado = null;
+
+document.getElementById("correo").addEventListener("blur", async (ev) => {
+  const correo = ev.target.value.trim();
+  if (!correo || correo === correoYaBuscado) return;
+  correoYaBuscado = correo;
+  try {
+    const encontrados = await api.buscarUsuarioPorCorreo(correo);
+    document.getElementById("campo-nombre").style.display = encontrados.length ? "none" : "block";
+  } catch { /* se valida de nuevo al enviar */ }
+});
+
+document.getElementById("form-cuenta").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const boton = document.getElementById("btn-continuar");
+  const mensaje = document.getElementById("mensaje-cuenta");
+  const correo = document.getElementById("correo").value.trim();
+  const nombre = document.getElementById("nombre").value.trim();
+  mensaje.innerHTML = "";
+  boton.disabled = true;
+  boton.textContent = "Un momento…";
+
+  try {
+    const encontrados = await api.buscarUsuarioPorCorreo(correo);
+    let usuario;
+    if (encontrados.length) {
+      usuario = encontrados[0];
+    } else {
+      if (!nombre) {
+        document.getElementById("campo-nombre").style.display = "block";
+        throw new Error("Escribe tu nombre para crear tu cuenta.");
+      }
+      usuario = await api.crearUsuario(nombre, correo);
+      mostrarToast("¡Cuenta creada!", "exito");
+    }
+    Sesion.establecer(usuario);
+    mostrarToast(`Hola, ${usuario.nombre} 👋`, "exito");
+    irAVolver();
+  } catch (err) {
+    mensaje.innerHTML = `<div class="alerta-inline peligro">${err.message}</div>`;
+  } finally {
+    boton.disabled = false;
+    boton.textContent = "Continuar";
+  }
+});
+
+pintarSegunSesion();
+</script>
+</body>
+</html>

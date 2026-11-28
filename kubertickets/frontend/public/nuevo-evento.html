@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Añadir evento · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+<style>
+  .rejilla-form { display:grid; grid-template-columns:1fr 1fr; gap:0 1.2rem; }
+  @media (max-width:640px) { .rejilla-form { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura-angosta seccion">
+  <h1>Añadir evento</h1>
+  <p>Agrega los detalles para que el evento aparezca en el catálogo.</p>
+
+  <form id="form-evento" class="tarjeta tarjeta-pad mt-m">
+    <div class="campo">
+      <label for="nombre">Nombre del evento</label>
+      <input id="nombre" required placeholder="Ej. Concierto de primavera" />
+    </div>
+
+    <div class="rejilla-form">
+      <div class="campo">
+        <label for="lugar">Lugar</label>
+        <input id="lugar" required placeholder="Ej. Auditorio FI" />
+      </div>
+      <div class="campo">
+        <label for="fecha">Fecha y hora</label>
+        <input id="fecha" type="datetime-local" required />
+      </div>
+    </div>
+
+    <div class="rejilla-form">
+      <div class="campo">
+        <label for="precio">Precio del boleto (MXN)</label>
+        <input id="precio" type="number" min="0" step="0.01" required placeholder="250.00" />
+      </div>
+      <div class="campo">
+        <label for="capacidad">Cupo total</label>
+        <input id="capacidad" type="number" min="1" step="1" required placeholder="100" />
+      </div>
+    </div>
+
+    <button class="boton boton-primario boton-ancho" type="submit" id="btn-publicar">Añadir evento</button>
+    <div id="mensaje-evento" class="mt-s"></div>
+  </form>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+document.getElementById("form-evento").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const boton = document.getElementById("btn-publicar");
+  const mensaje = document.getElementById("mensaje-evento");
+  mensaje.innerHTML = "";
+
+  const fechaLocal = document.getElementById("fecha").value;
+  if (!fechaLocal) return;
+
+  const datos = {
+    nombre: document.getElementById("nombre").value.trim(),
+    lugar: document.getElementById("lugar").value.trim(),
+    fecha: new Date(fechaLocal).toISOString(),
+    precio: parseFloat(document.getElementById("precio").value),
+    capacidad: parseInt(document.getElementById("capacidad").value, 10),
+  };
+
+  boton.disabled = true;
+  boton.textContent = "Creando…";
+  try {
+    const evento = await api.crearEvento(datos);
+    mostrarToast("¡Evento añadido correctamente!", "exito");
+    window.location.href = `/evento?id=${evento.id}`;
+  } catch (err) {
+    mensaje.innerHTML = `<div class="alerta-inline peligro">${err.message}</div>`;
+    boton.disabled = false;
+    boton.textContent = "Añadir evento";
+  }
+});
+</script>
+</body>
+</html>

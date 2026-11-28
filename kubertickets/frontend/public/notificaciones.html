@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Notificaciones · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+<style>
+  .fila-notif { display:flex; gap:1rem; padding:1.1rem 1.3rem; align-items:flex-start; }
+  .fila-notif + .fila-notif { border-top:1px solid var(--borde); }
+  .fila-notif__icono { width:40px;height:40px;border-radius:10px;display:grid;place-items:center;flex-shrink:0;font-size:1.1rem; }
+  .fila-notif__cuerpo { flex:1; }
+  .fila-notif__mensaje { font-weight:600; margin-bottom:0.2rem; }
+</style>
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura seccion">
+  <div class="seccion__encabezado">
+    <div>
+      <span class="eyebrow">Noticias de tus compras</span>
+      <h1 class="seccion__titulo">Notificaciones</h1>
+    </div>
+    <button class="boton boton-secundario boton-chico" id="btn-refrescar">↻ Actualizar</button>
+  </div>
+  <div id="contenido"></div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a><a href="/cuenta">Mi cuenta</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+const contenido = document.getElementById("contenido");
+
+const ICONOS_TIPO = {
+  COMPRA_EXITOSA: ["🎉", "insignia-exito"],
+  COMPRA_RECHAZADA: ["❌", "insignia-peligro"],
+  COMPRA_CONFIRMADA_BOLETO_PENDIENTE: ["⏳", "insignia-alerta"],
+  BOLETO_DISPONIBLE: ["🎫", "insignia-info"],
+};
+
+async function cargar() {
+  const usuario = Sesion.obtener();
+  if (!usuario) {
+    contenido.innerHTML = `
+      <div class="estado-vacio">
+        <div class="estado-vacio__icono">🔐</div>
+        <p class="mt-0">Inicia sesión para ver tus notificaciones.</p>
+        <a class="boton boton-primario" href="/cuenta?volver=${encodeURIComponent('/notificaciones')}">Entrar con mi correo</a>
+      </div>`;
+    return;
+  }
+
+  contenido.innerHTML = `<div class="cargando"><span class="espinner"></span> Cargando notificaciones…</div>`;
+
+  try {
+    const notificaciones = await api.listarNotificaciones(usuario.id);
+    if (!notificaciones.length) {
+      contenido.innerHTML = `
+        <div class="estado-vacio">
+          <div class="estado-vacio__icono">🔔</div>
+          <p class="mt-0">Todavía no tienes notificaciones.</p>
+        </div>`;
+      return;
+    }
+    contenido.innerHTML = `<div class="tarjeta">` + notificaciones.map((n) => {
+      const [icono, clase] = ICONOS_TIPO[n.tipo] || ["🔔", "insignia-neutral"];
+      const pendiente = n.estado === "PENDIENTE";
+      return `
+        <div class="fila-notif">
+          <div class="fila-notif__icono ${clase.replace('insignia-', 'insignia-')}" style="background:var(--superficie-2)">${icono}</div>
+          <div class="fila-notif__cuerpo">
+            <div class="fila-notif__mensaje">${escaparHTML(n.tipo === "COMPRA_CONFIRMADA_BOLETO_PENDIENTE" ? "Tu compra está confirmada. Estamos preparando tu boleto." : n.mensaje)}</div>
+            <div class="texto-chico texto-tenue">${formatoFecha(n.creado_en)}${pendiente ? " · pendiente de confirmación" : ""}</div>
+          </div>
+          ${pendiente ? '<span class="insignia insignia-alerta">Pendiente</span>' : '<span class="insignia insignia-exito">Disponible</span>'}
+        </div>`;
+    }).join("") + `</div>`;
+  } catch (err) {
+    contenido.innerHTML = `<div class="alerta-inline peligro">No pudimos mostrar tus notificaciones. Inténtalo de nuevo en un momento.</div>`;
+  }
+}
+
+document.getElementById("btn-refrescar").addEventListener("click", cargar);
+cargar();
+</script>
+</body>
+</html>

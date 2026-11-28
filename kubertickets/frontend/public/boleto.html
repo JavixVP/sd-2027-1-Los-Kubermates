@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mi boleto · Kubertickets</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎟️</text></svg>" />
+<link rel="stylesheet" href="/assets/css/estilo.css" />
+</head>
+<body>
+
+<header class="barra-nav">
+  <div class="envoltura barra-nav__contenido">
+    <a href="/" class="marca"><span class="marca__icono">🎟️</span> Kubertickets</a>
+    <ul class="nav-enlaces">
+      <li><a href="/">Inicio</a></li>
+      <li><a href="/eventos">Eventos</a></li>
+      <li><a href="/mis-reservas">Mis reservas</a></li>
+      <li><a href="/notificaciones">Notificaciones</a></li>
+    </ul>
+    <div class="nav-cuenta">
+      <div id="chip-cuenta"></div>
+      <button class="menu-hamburguesa" aria-label="Abrir menú">☰</button>
+    </div>
+  </div>
+</header>
+
+<main class="envoltura-angosta seccion">
+  <a href="/mis-reservas" class="texto-chico texto-tenue">← Mis reservas</a>
+  <div id="contenido" class="mt-m">
+    <div class="cargando"><span class="espinner"></span> Buscando tu boleto…</div>
+  </div>
+</main>
+
+<footer class="pie-pagina">
+  <div class="envoltura pie-pagina__contenido">
+    <span class="texto-chico texto-tenue">© 2026 Kubertickets</span>
+    <div class="pie-pagina__enlaces"><a href="/eventos">Eventos</a><a href="/cuenta">Mi cuenta</a></div>
+  </div>
+</footer>
+
+<script src="/assets/js/api.js"></script>
+<script src="/assets/js/sesion.js"></script>
+<script src="/assets/js/ui.js"></script>
+<script>
+const RESERVA_ID = parametroURL("reserva");
+const contenido = document.getElementById("contenido");
+
+function patronQR(semilla) {
+  
+  let x = 0;
+  for (const c of semilla) x = (x * 131 + c.charCodeAt(0)) >>> 0;
+  const celdas = [];
+  for (let i = 0; i < 100; i++) {
+    x = (x * 1103515245 + 12345) >>> 0;
+    celdas.push((x >> 16) % 5 === 0 ? 1 : 0);
+  }
+  const filas = celdas
+    .map((v, i) => (i % 10 === 0 ? "<div style='display:flex'>" : "") + `<span style="width:14px;height:14px;background:${v ? '#0b0e17' : 'transparent'}"></span>` + (i % 10 === 9 ? "</div>" : ""))
+    .join("");
+  return `<div style="display:flex;flex-direction:column">${filas}</div>`;
+}
+
+async function cargar() {
+  if (!RESERVA_ID) {
+    contenido.innerHTML = `<div class="alerta-inline peligro">No encontramos el boleto que buscas.</div>`;
+    return;
+  }
+  try {
+    const reserva = await api.obtenerReserva(RESERVA_ID);
+
+    if (reserva.estado !== "CONFIRMADA") {
+      contenido.innerHTML = `
+        <div class="estado-vacio">
+          <div class="estado-vacio__icono">🎫</div>
+          <p class="mt-0">Aún no hay un boleto disponible para esta reserva. ${insigniaDeEstadoReserva(reserva.estado)}</p>
+          <a class="boton boton-secundario" href="/mis-reservas">Ir a mis reservas</a>
+        </div>`;
+      return;
+    }
+
+    const [evento, boleto] = await Promise.all([
+      api.obtenerEvento(reserva.evento_id),
+      api.obtenerBoleto(RESERVA_ID).catch(() => null),
+    ]);
+
+    if (!boleto) {
+      contenido.innerHTML = `
+        <div class="estado-vacio">
+          <div class="estado-vacio__icono">⏳</div>
+          <p class="mt-0">Tu compra está confirmada. Estamos preparando tu boleto.</p>
+          <button class="boton boton-primario" id="btn-refrescar">Actualizar</button>
+        </div>`;
+      document.getElementById("btn-refrescar").addEventListener("click", cargar);
+      return;
+    }
+
+    let usuario = null;
+    try { usuario = await api.obtenerUsuario(reserva.usuario_id); } catch {}
+
+    contenido.innerHTML = `
+      <div class="boleto">
+        <div class="boleto__franja" style="background:${portadaPara(evento.id)}">
+          <div class="texto-chico" style="opacity:.85;font-weight:700">BOLETO DIGITAL</div>
+          <div class="evento-nombre">${escaparHTML(evento.nombre)}</div>
+        </div>
+        <div class="boleto__perforacion">
+          <div class="boleto__perforacion-linea"></div>
+        </div>
+        <div class="boleto__cuerpo">
+          <div class="boleto__datos">
+            <div class="boleto__dato"><span>Fecha</span><strong>${formatoFecha(evento.fecha)}</strong></div>
+            <div class="boleto__dato"><span>Lugar</span><strong>${escaparHTML(evento.lugar)}</strong></div>
+            <div class="boleto__dato"><span>Asistente</span><strong>${usuario ? escaparHTML(usuario.nombre) : "—"}</strong></div>
+            <div class="boleto__dato"><span>Folio</span><strong>${boleto.codigo}</strong></div>
+          </div>
+          <div class="boleto__codigo-caja">${patronQR(boleto.codigo)}</div>
+        </div>
+      </div>
+      <p class="texto-chico texto-tenue texto-centro mt-m">Referencia del boleto: ${boleto.id}</p>
+      <div class="flex-centro gap-s">
+        <button class="boton boton-secundario" onclick="window.print()">Imprimir</button>
+        <a class="boton boton-fantasma" href="/mis-reservas">Volver a mis reservas</a>
+      </div>
+    `;
+  } catch (err) {
+    contenido.innerHTML = `<div class="alerta-inline peligro">No pudimos mostrar tu boleto. Inténtalo de nuevo en un momento.</div>`;
+  }
+}
+
+cargar();
+</script>
+</body>
+</html>
